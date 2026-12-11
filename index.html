@@ -182,7 +182,7 @@ function handScreenWorldPoint(p,depth=.78){
 function handRayBoardPoint(p){
  const ndc=new THREE.Vector2(p.x*2-1,1-p.y*2);
  raycaster.setFromCamera(ndc,camera);
- const plane=new THREE.Plane(new THREE.Vector3(0,1,0),-.938);
+ const plane=new THREE.Plane(new THREE.Vector3(0,1,0),-.553);
  const hit=new THREE.Vector3();
  return raycaster.ray.intersectPlane(plane,hit)?hit:null;
 }
