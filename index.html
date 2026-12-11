@@ -60,9 +60,9 @@ import { Chess } from 'https://esm.sh/chess.js@1.4.0';
 
 const host=document.querySelector('#scene'),status=document.querySelector('#status'),help=document.querySelector('#help');
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x090d16);scene.fog=new THREE.Fog(0x090d16,9,24);
-const camera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,.05,100);camera.position.set(0,1.55,4.25);camera.lookAt(0,.80,0);
+const camera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,.05,100);camera.position.set(0,1.48,3.05);camera.lookAt(0,.88,0);
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.xr.enabled=false;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;host.appendChild(renderer.domElement);
-const stereoCamera=new THREE.StereoCamera();stereoCamera.eyeSep=.064;let cardboardMode=false,gyroEnabled=false,gyroHasSignal=false;let screenAngle=0;const gyroEuler=new THREE.Euler(),gyroQ0=new THREE.Quaternion(),gyroQ1=new THREE.Quaternion(),gyroTargetQuaternion=new THREE.Quaternion(),gyroAxisZ=new THREE.Vector3(0,0,1),gyroAxisX=new THREE.Vector3(1,0,0);let gyroFallbackTimer=0,gyroScreenHandler=null;
+const stereoCamera=new THREE.StereoCamera();stereoCamera.eyeSep=.064;let cardboardMode=false,gyroEnabled=false,gyroHasSignal=false;let screenAngle=0;const gyroEuler=new THREE.Euler(),gyroQ0=new THREE.Quaternion(),gyroQ1=new THREE.Quaternion(),gyroSensorQuaternion=new THREE.Quaternion(),gyroOffsetQuaternion=new THREE.Quaternion(),gyroStartQuaternion=new THREE.Quaternion(),gyroTargetQuaternion=new THREE.Quaternion(),gyroAxisZ=new THREE.Vector3(0,0,1),gyroAxisX=new THREE.Vector3(1,0,0);let gyroFallbackTimer=0,gyroScreenHandler=null,gyroCalibrated=false;
 scene.add(new THREE.HemisphereLight(0xc8dfff,0x342416,2.0));const key=new THREE.DirectionalLight(0xffe0ae,3.1);key.position.set(-3,7,4);key.castShadow=true;key.shadow.mapSize.set(1024,1024);scene.add(key);const rim=new THREE.PointLight(0x4a8fff,24,12);rim.position.set(0,3,-4);scene.add(rim);
 const mat=(color,rough=.55,metal=0)=>new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal});
 const wood=mat(0x59371f,.34),woodEdge=mat(0x2b1a11,.3),gold=mat(0xc9a45e,.25,.65),ivory=mat(0xe7dcc4,.27),black=mat(0x222832,.25,.3),floorMat=mat(0x171e29,.8);
@@ -111,26 +111,33 @@ mannequin.rotation.y=0;
 const botArm=mannequin.children.find(o=>o.isMesh&&o.geometry?.type==='CapsuleGeometry');let botAct=0;
 async function botMove(){if(gameOver||game.turn()!=='b')return;thinking=true;updateStatus();botAct=1;await new Promise(r=>setTimeout(r,650));const depth=Number(document.querySelector('#level').value);let best=-Infinity,choices=[];for(const m of game.moves({verbose:true})){game.move(m);const score=search(depth-1,-Infinity,Infinity,false);game.undo();if(score>best){best=score;choices=[m]}else if(score===best)choices.push(m)}const pick=choices[Math.floor(Math.random()*choices.length)];if(pick){const m=game.move(pick);lastMove=[m.from,m.to];}thinking=false;botAct=0;syncPieces();updateStatus();finishCheck()}
 function restart(){game.reset();selected=null;legal=[];lastMove=null;thinking=false;gameOver=false;document.querySelector('#finish').style.display='none';syncPieces();updateStatus();help.textContent='Você joga com as brancas. Toque numa peça e depois na casa de destino. O giroscópio controla a direção da visão no modo VR.'}
-document.querySelector('#restart').onclick=restart;document.querySelector('#again').onclick=restart;document.querySelector('#normal').onclick=()=>{document.body.classList.remove('vr-mode');if(document.fullscreenElement)document.exitFullscreen?.();try{screen.orientation?.unlock?.()}catch(e){}if(rearStream){rearStream.getTracks().forEach(t=>t.stop());rearStream=null}if(handLandmarker){handLandmarker.close();handLandmarker=null}cardboardMode=false;gyroEnabled=false;window.removeEventListener('deviceorientation',onDeviceOrientation,true);window.removeEventListener('deviceorientationabsolute',onDeviceOrientation,true);camera.position.set(0,1.55,4.25);camera.quaternion.set(0,0,0,1);camera.lookAt(0,.80,0);help.textContent='Modo normal: toque numa peça branca e depois numa casa.';document.querySelector('#enterVR').textContent='🥽 VR • DUAS LENTES + GIRO'};
+document.querySelector('#restart').onclick=restart;document.querySelector('#again').onclick=restart;document.querySelector('#normal').onclick=()=>{document.body.classList.remove('vr-mode');if(document.fullscreenElement)document.exitFullscreen?.();try{screen.orientation?.unlock?.()}catch(e){}if(rearStream){rearStream.getTracks().forEach(t=>t.stop());rearStream=null}if(handLandmarker){handLandmarker.close();handLandmarker=null}cardboardMode=false;gyroEnabled=false;window.removeEventListener('deviceorientation',onDeviceOrientation,true);window.removeEventListener('deviceorientationabsolute',onDeviceOrientation,true);camera.position.set(0,1.48,3.05);camera.quaternion.set(0,0,0,1);camera.lookAt(0,.88,0);help.textContent='Modo normal: toque numa peça branca e depois numa casa.';document.querySelector('#enterVR').textContent='🥽 VR • DUAS LENTES + GIRO'};
 let gyroEventCount=0,lastGyroEvent=0;
 function onDeviceOrientation(event){
- if(event.alpha==null||event.beta==null||event.gamma==null)return;
+ const alpha=event.alpha==null?0:event.alpha;
+ if(event.beta==null||event.gamma==null)return;
  gyroHasSignal=true;gyroEventCount++;lastGyroEvent=performance.now();
- const alpha=THREE.MathUtils.degToRad(event.alpha),beta=THREE.MathUtils.degToRad(event.beta),gamma=THREE.MathUtils.degToRad(event.gamma);
- const angle=screen.orientation?.angle??window.orientation??0;screenAngle=THREE.MathUtils.degToRad(angle);
- gyroEuler.set(beta,alpha,-gamma,'YXZ');
- gyroTargetQuaternion.setFromEuler(gyroEuler);
- gyroTargetQuaternion.multiply(gyroQ1.setFromAxisAngle(gyroAxisZ,-screenAngle));
- gyroTargetQuaternion.multiply(gyroQ0.setFromAxisAngle(gyroAxisX,-Math.PI/2));
+ const angle=screen.orientation?.angle??window.orientation??0;
+ screenAngle=THREE.MathUtils.degToRad(angle);
+ gyroEuler.set(THREE.MathUtils.degToRad(event.beta),THREE.MathUtils.degToRad(alpha),-THREE.MathUtils.degToRad(event.gamma),'YXZ');
+ gyroSensorQuaternion.setFromEuler(gyroEuler);
+ gyroSensorQuaternion.multiply(gyroQ1.setFromAxisAngle(gyroAxisZ,-screenAngle));
+ gyroSensorQuaternion.multiply(gyroQ0.setFromAxisAngle(gyroAxisX,-Math.PI/2));
+ if(!gyroCalibrated){
+  gyroOffsetQuaternion.copy(gyroStartQuaternion).multiply(gyroSensorQuaternion.clone().invert());
+  gyroCalibrated=true;
+ }
+ gyroTargetQuaternion.copy(gyroOffsetQuaternion).multiply(gyroSensorQuaternion);
 }
 function startGyroscope(){
- gyroEventCount=0;gyroHasSignal=false;lastGyroEvent=0;gyroTargetQuaternion.copy(camera.quaternion);
+ gyroEventCount=0;gyroHasSignal=false;lastGyroEvent=0;gyroCalibrated=false;
+ camera.updateMatrixWorld(true);gyroStartQuaternion.copy(camera.quaternion);gyroTargetQuaternion.copy(camera.quaternion);
  window.removeEventListener('deviceorientation',onDeviceOrientation,true);
  window.removeEventListener('deviceorientationabsolute',onDeviceOrientation,true);
  window.addEventListener('deviceorientation',onDeviceOrientation,true);
- clearTimeout(gyroFallbackTimer);gyroFallbackTimer=setTimeout(()=>{if(!gyroHasSignal)window.addEventListener('deviceorientationabsolute',onDeviceOrientation,true)},900);
+ window.addEventListener('deviceorientationabsolute',onDeviceOrientation,true);
  if(gyroScreenHandler&&screen.orientation?.removeEventListener)screen.orientation.removeEventListener('change',gyroScreenHandler);
- gyroScreenHandler=()=>{screenAngle=THREE.MathUtils.degToRad(screen.orientation?.angle??window.orientation??0)};
+ gyroScreenHandler=()=>{screenAngle=THREE.MathUtils.degToRad(screen.orientation?.angle??window.orientation??0);gyroCalibrated=false};
  screenAngle=THREE.MathUtils.degToRad(screen.orientation?.angle??window.orientation??0);
  if(screen.orientation?.addEventListener)screen.orientation.addEventListener('change',gyroScreenHandler);
 }
@@ -161,7 +168,7 @@ async function startRearHandTracking(){
 }
 const cameraHandStates=new Map();
 const mpConnections=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-const handJointGeo=new THREE.SphereGeometry(.027,10,8),handBoneGeo=new THREE.CylinderGeometry(.012,.018,1,7),cameraHandMat=new THREE.MeshBasicMaterial({color:0x45f5ff});
+const handJointGeo=new THREE.SphereGeometry(.018,12,10),handBoneGeo=new THREE.CylinderGeometry(.009,.013,1,8),cameraHandMat=new THREE.MeshBasicMaterial({color:0x45f5ff,depthTest:false});
 function createCameraHand(){
  const group=new THREE.Group();scene.add(group);const joints=Array.from({length:21},()=>{const m=new THREE.Mesh(handJointGeo,cameraHandMat);group.add(m);return m});
  const bones=mpConnections.map(()=>{const m=new THREE.Mesh(handBoneGeo,cameraHandMat);group.add(m);return m});
@@ -175,7 +182,7 @@ function handScreenWorldPoint(p,depth=.78){
 function handRayBoardPoint(p){
  const ndc=new THREE.Vector2(p.x*2-1,1-p.y*2);
  raycaster.setFromCamera(ndc,camera);
- const plane=new THREE.Plane(new THREE.Vector3(0,1,0),-.518);
+ const plane=new THREE.Plane(new THREE.Vector3(0,1,0),-.938);
  const hit=new THREE.Vector3();
  return raycaster.ray.intersectPlane(plane,hit)?hit:null;
 }
@@ -231,7 +238,7 @@ function makeHandState(source){const joints=new Map(),bones=[];for(const n of jo
 function updateHands(frame){if(!frame)return;const session=renderer.xr.getSession();if(!session)return;const ref=renderer.xr.getReferenceSpace();if(!ref)return;const active=new Set();for(const input of session.inputSources){if(!input.hand)continue;const key=input.handedness||'unknown';active.add(key);let st=handStates.get(key);if(!st){st=makeHandState(input);handStates.set(key,st)}st.source=input;const poses=new Map();for(const n of jointNames){const joint=input.hand.get(n),pose=joint?frame.getJointPose(joint,ref):null;if(pose){const p=pose.transform.position,v=new THREE.Vector3(p.x,p.y,p.z);poses.set(n,v);const mesh=st.joints.get(n);mesh.visible=true;mesh.position.copy(v)}else st.joints.get(n).visible=false}const wrist=poses.get('wrist'),middle=poses.get('middle-finger-metacarpal');if(wrist&&middle){st.palm.visible=true;st.palm.position.copy(wrist).lerp(middle,.48)}else st.palm.visible=false;for(const bone of st.bones){const a=poses.get(bone.a),b=poses.get(bone.b);if(!a||!b){bone.mesh.visible=false;continue}const delta=new THREE.Vector3().subVectors(b,a);bone.mesh.visible=true;bone.mesh.position.copy(a).add(b).multiplyScalar(.5);bone.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.clone().normalize());bone.mesh.scale.set(1,delta.length(),1)}const th=poses.get('thumb-tip'),ix=poses.get('index-finger-tip');if(!th||!ix)continue;const dist=th.distanceTo(ix),pinch=st.pinching?dist<.055:dist<.038,tip=th.clone().add(ix).multiplyScalar(.5),local=boardRoot.worldToLocal(tip.clone()),sq=worldToSquare(local);if(pinch&&!st.pinching&&sq&&game.turn()==='w'&&!thinking&&!gameOver){const piece=pieceMeshes.get(sq);if(piece&&pieceData.get(sq)?.color==='w'){st.held=sq;selected=sq;legal=game.moves({square:sq,verbose:true});paintSquares()}}if(pinch&&st.held){const held=pieceMeshes.get(st.held);if(held){const lift=boardRoot.worldToLocal(tip.clone());held.position.x=THREE.MathUtils.lerp(held.position.x,lift.x,.62);held.position.z=THREE.MathUtils.lerp(held.position.z,lift.z,.62);held.position.y=.34}}if(!pinch&&st.pinching&&st.held){const from=st.held,dest=sq,g=pieceMeshes.get(from);if(g)g.position.copy(posOf(from));if(dest&&legal.some(m=>m.to===dest))moveTo(from,dest);else{selected=null;legal=[];paintSquares()}st.held=null}st.pinching=pinch}for(const[key,st]of handStates){if(!active.has(key)){for(const mesh of st.joints.values())mesh.visible=false;for(const bone of st.bones)bone.mesh.visible=false;st.palm.visible=false;if(st.held){const g=pieceMeshes.get(st.held);if(g)g.position.copy(posOf(st.held));st.held=null}st.pinching=false}}}
 function pointerMove(e){pointer.x=(e.clientX/innerWidth)*2-1;pointer.y=-(e.clientY/innerHeight)*2+1;raycaster.setFromCamera(pointer,camera);const hits=raycaster.intersectObjects([...pieceMeshes.values(),...tiles.values()],true);if(hits.length){let o=hits[0].object;while(o&&!o.userData.isPiece&&!o.userData.square)o=o.parent;if(o?.userData.isPiece)host.style.cursor='grab';else host.style.cursor='pointer'}else host.style.cursor='default'}
 renderer.domElement.addEventListener('pointerdown',e=>{if(renderer.xr.isPresenting)return;pointer.x=e.clientX/innerWidth*2-1;pointer.y=-(e.clientY/innerHeight)*2+1;raycaster.setFromCamera(pointer,camera);const hits=raycaster.intersectObjects([...pieceMeshes.values(),...tiles.values()],true);if(!hits.length)return;let o=hits[0].object;while(o&&!o.userData.isPiece&&!o.userData.square)o=o.parent;if(o?.userData.isPiece)chooseSquare(o.userData.square);else if(o?.userData.square)chooseSquare(o.userData.square)});renderer.domElement.addEventListener('pointermove',pointerMove);
-function animate(time,frame){if(frame)updateHands(frame);if(cardboardMode&&!renderer.xr.isPresenting){if(gyroEnabled&&gyroHasSignal)camera.quaternion.slerp(gyroTargetQuaternion,.32);updateRearCameraHands(time)}if(botAct){mannequin.rotation.y=Math.sin(time*.003)*.025}if(cardboardMode&&!renderer.xr.isPresenting){const w=innerWidth,h=innerHeight,half=Math.floor(w/2);camera.aspect=(half/h);camera.updateProjectionMatrix();stereoCamera.update(camera);camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setScissorTest(true);renderer.setViewport(0,0,half+1,h);renderer.setScissor(0,0,half+1,h);renderer.render(scene,stereoCamera.cameraL);renderer.setViewport(half-1,0,w-half+1,h);renderer.setScissor(half-1,0,w-half+1,h);renderer.render(scene,stereoCamera.cameraR);renderer.setScissorTest(false)}else renderer.render(scene,camera)}
+function animate(time,frame){if(frame)updateHands(frame);if(cardboardMode&&!renderer.xr.isPresenting){if(gyroEnabled&&gyroHasSignal)camera.quaternion.slerp(gyroTargetQuaternion,.55);updateRearCameraHands(time)}if(botAct){mannequin.rotation.y=Math.sin(time*.003)*.025}if(cardboardMode&&!renderer.xr.isPresenting){const w=innerWidth,h=innerHeight,half=Math.floor(w/2);camera.aspect=(half/h);camera.updateProjectionMatrix();stereoCamera.update(camera);camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setScissorTest(true);renderer.setViewport(0,0,half+1,h);renderer.setScissor(0,0,half+1,h);renderer.render(scene,stereoCamera.cameraL);renderer.setViewport(half-1,0,w-half+1,h);renderer.setScissor(half-1,0,w-half+1,h);renderer.render(scene,stereoCamera.cameraR);renderer.setScissorTest(false)}else renderer.render(scene,camera)}
 renderer.setAnimationLoop(animate);
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.7))});
 syncPieces();updateStatus();
