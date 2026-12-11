@@ -41,9 +41,13 @@ button.gold{background:linear-gradient(#f0d18a,#a87935);color:#21170b}button:dis
 <div id="help">Toque numa peça branca e depois numa casa. No VR, use a visão de duas lentes e o giroscópio; os movimentos do tabuleiro são feitos por toque.</div>
 <div id="finish"><div class="box"><h1>FIM DE JOGO</h1><p id="result"></p><button id="again" class="gold">JOGAR NOVAMENTE</button></div></div>
 <div id="cameraNote"></div>
+<script>
+window.addEventListener('error',e=>{const st=document.querySelector('#status');if(st)st.textContent='Erro ao carregar: '+(e.message||'verifique a conexão');const h=document.querySelector('#help');if(h)h.textContent='O jogo encontrou um erro de carregamento. Atualize a página com internet ativa.'});
+window.addEventListener('unhandledrejection',e=>{const st=document.querySelector('#status');if(st)st.textContent='Falha ao iniciar o jogo';const h=document.querySelector('#help');if(h)h.textContent='Falha ao carregar uma biblioteca do jogo. Confira a internet e atualize a página.'});
+</script>
 <script type="module">
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js';
-import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm';
+import * as THREE from 'https://esm.sh/three@0.164.1';
+import { Chess } from 'https://esm.sh/chess.js@1.4.0';
 
 const host=document.querySelector('#scene'),status=document.querySelector('#status'),help=document.querySelector('#help');
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x090d16);scene.fog=new THREE.Fog(0x090d16,9,24);
