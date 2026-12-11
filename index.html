@@ -111,12 +111,30 @@ mannequin.rotation.y=0;
 const botArm=mannequin.children.find(o=>o.isMesh&&o.geometry?.type==='CapsuleGeometry');let botAct=0;
 async function botMove(){if(gameOver||game.turn()!=='b')return;thinking=true;updateStatus();botAct=1;await new Promise(r=>setTimeout(r,650));const depth=Number(document.querySelector('#level').value);let best=-Infinity,choices=[];for(const m of game.moves({verbose:true})){game.move(m);const score=search(depth-1,-Infinity,Infinity,false);game.undo();if(score>best){best=score;choices=[m]}else if(score===best)choices.push(m)}const pick=choices[Math.floor(Math.random()*choices.length)];if(pick){const m=game.move(pick);lastMove=[m.from,m.to];}thinking=false;botAct=0;syncPieces();updateStatus();finishCheck()}
 function restart(){game.reset();selected=null;legal=[];lastMove=null;thinking=false;gameOver=false;document.querySelector('#finish').style.display='none';syncPieces();updateStatus();help.textContent='Você joga com as brancas. Toque numa peça e depois na casa de destino. O giroscópio controla a direção da visão no modo VR.'}
-document.querySelector('#restart').onclick=restart;document.querySelector('#again').onclick=restart;document.querySelector('#normal').onclick=()=>{document.body.classList.remove('vr-mode');if(document.fullscreenElement)document.exitFullscreen?.();try{screen.orientation?.unlock?.()}catch(e){}if(rearStream){rearStream.getTracks().forEach(t=>t.stop());rearStream=null}if(handLandmarker){handLandmarker.close();handLandmarker=null}cardboardMode=false;gyroEnabled=false;window.removeEventListener('deviceorientation',onDeviceOrientation,true);camera.position.set(0,1.55,4.25);camera.quaternion.set(0,0,0,1);camera.lookAt(0,.80,0);help.textContent='Modo normal: toque numa peça branca e depois numa casa.';document.querySelector('#enterVR').textContent='🥽 VR • DUAS LENTES + GIRO'};
-function onDeviceOrientation(event){if(event.alpha===null||event.beta===null||event.gamma===null)return;gyroHasSignal=true;const alpha=THREE.MathUtils.degToRad(event.alpha),beta=THREE.MathUtils.degToRad(event.beta),gamma=THREE.MathUtils.degToRad(event.gamma);screenAngle=THREE.MathUtils.degToRad(screen.orientation?.angle??window.orientation??0);gyroEuler.set(beta,alpha,-gamma,'YXZ');camera.quaternion.setFromEuler(gyroEuler);camera.quaternion.multiply(gyroQ1.setFromAxisAngle(gyroAxisZ,-screenAngle));camera.quaternion.multiply(gyroQ0.setFromAxisAngle(gyroAxisX,-Math.PI/2));}
-addEventListener('keydown',e=>{if(e.key==='Escape'&&cardboardMode){document.body.classList.remove('vr-mode');cardboardMode=false;gyroEnabled=false;window.removeEventListener('deviceorientation',onDeviceOrientation,true);if(document.fullscreenElement)document.exitFullscreen?.();if(rearStream){rearStream.getTracks().forEach(t=>t.stop());rearStream=null}if(handLandmarker){handLandmarker.close();handLandmarker=null}}});
+document.querySelector('#restart').onclick=restart;document.querySelector('#again').onclick=restart;document.querySelector('#normal').onclick=()=>{document.body.classList.remove('vr-mode');if(document.fullscreenElement)document.exitFullscreen?.();try{screen.orientation?.unlock?.()}catch(e){}if(rearStream){rearStream.getTracks().forEach(t=>t.stop());rearStream=null}if(handLandmarker){handLandmarker.close();handLandmarker=null}cardboardMode=false;gyroEnabled=false;window.removeEventListener('deviceorientation',onDeviceOrientation,true);window.removeEventListener('deviceorientationabsolute',onDeviceOrientation,true);camera.position.set(0,1.55,4.25);camera.quaternion.set(0,0,0,1);camera.lookAt(0,.80,0);help.textContent='Modo normal: toque numa peça branca e depois numa casa.';document.querySelector('#enterVR').textContent='🥽 VR • DUAS LENTES + GIRO'};
+let gyroEventCount=0,lastGyroEvent=0;
+function onDeviceOrientation(event){
+ if(event.alpha==null||event.beta==null||event.gamma==null)return;
+ gyroHasSignal=true;gyroEventCount++;lastGyroEvent=performance.now();
+ const alpha=THREE.MathUtils.degToRad(event.alpha),beta=THREE.MathUtils.degToRad(event.beta),gamma=THREE.MathUtils.degToRad(event.gamma);
+ const angle=screen.orientation?.angle??window.orientation??0;screenAngle=THREE.MathUtils.degToRad(angle);
+ gyroEuler.set(beta,alpha,-gamma,'YXZ');
+ camera.quaternion.setFromEuler(gyroEuler);
+ camera.quaternion.multiply(gyroQ1.setFromAxisAngle(gyroAxisZ,-screenAngle));
+ camera.quaternion.multiply(gyroQ0.setFromAxisAngle(gyroAxisX,-Math.PI/2));
+}
+function startGyroscope(){
+ gyroEventCount=0;gyroHasSignal=false;lastGyroEvent=0;
+ window.removeEventListener('deviceorientation',onDeviceOrientation,true);
+ window.removeEventListener('deviceorientationabsolute',onDeviceOrientation,true);
+ window.addEventListener('deviceorientation',onDeviceOrientation,true);
+ window.addEventListener('deviceorientationabsolute',onDeviceOrientation,true);
+ if(screen.orientation?.addEventListener)screen.orientation.addEventListener('change',()=>{screenAngle=THREE.MathUtils.degToRad(screen.orientation.angle||0)});
+}
+addEventListener('keydown',e=>{if(e.key==='Escape'&&cardboardMode){document.body.classList.remove('vr-mode');cardboardMode=false;gyroEnabled=false;window.removeEventListener('deviceorientation',onDeviceOrientation,true);window.removeEventListener('deviceorientationabsolute',onDeviceOrientation,true);if(document.fullscreenElement)document.exitFullscreen?.();if(rearStream){rearStream.getTracks().forEach(t=>t.stop());rearStream=null}if(handLandmarker){handLandmarker.close();handLandmarker=null}}});
 document.querySelector('#enterVR').onclick=async()=>{try{
  if(typeof DeviceOrientationEvent.requestPermission==='function'){const permission=await DeviceOrientationEvent.requestPermission();if(permission!=='granted')throw new Error('Permissão do giroscópio negada.')}
- gyroHasSignal=false;window.addEventListener('deviceorientation',onDeviceOrientation,true);cardboardMode=true;gyroEnabled=true;document.body.classList.add('vr-mode');
+ startGyroscope();cardboardMode=true;gyroEnabled=true;document.body.classList.add('vr-mode');
  try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen?.()}catch(e){console.warn('Tela cheia indisponível',e)}
  try{await screen.orientation?.lock?.('landscape')}catch(e){}
  help.textContent='';await startRearHandTracking();
