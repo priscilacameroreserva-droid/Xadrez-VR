@@ -47,7 +47,7 @@ body.vr-mode #vrMask{display:block}
 <div id="cameraNote"></div>
 <video id="rearCamera" autoplay muted playsinline></video>
 <svg id="vrMask" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
- <defs><mask id="lensHoles"><rect width="1000" height="1000" fill="white"/><rect x="18" y="75" width="464" height="850" rx="112" ry="112" fill="black"/><rect x="518" y="75" width="464" height="850" rx="112" ry="112" fill="black"/></mask></defs>
+ <defs><mask id="lensHoles"><rect width="1000" height="1000" fill="white"/><rect x="18" y="75" width="482" height="850" rx="112" ry="112" fill="black"/><rect x="500" y="75" width="482" height="850" rx="112" ry="112" fill="black"/></mask></defs>
  <rect width="1000" height="1000" fill="#000" mask="url(#lensHoles)"/>
 </svg>
 <script>
@@ -136,17 +136,35 @@ async function startRearHandTracking(){
   return true;
  }catch(err){console.error(err);help.textContent='Giroscópio ligado. Não consegui iniciar o rastreamento da câmera traseira: '+(err?.message||'verifique a permissão da câmera.');return false}
 }
+const cameraHandStates=new Map();
+const mpConnections=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const handJointGeo=new THREE.SphereGeometry(.027,10,8),handBoneGeo=new THREE.CylinderGeometry(.012,.018,1,7),cameraHandMat=new THREE.MeshBasicMaterial({color:0x45f5ff});
+function createCameraHand(){
+ const group=new THREE.Group();boardRoot.add(group);const joints=Array.from({length:21},()=>{const m=new THREE.Mesh(handJointGeo,cameraHandMat);group.add(m);return m});
+ const bones=mpConnections.map(()=>{const m=new THREE.Mesh(handBoneGeo,cameraHandMat);group.add(m);return m});
+ return {group,joints,bones,points:Array.from({length:21},()=>new THREE.Vector3()),ready:false,pinching:false,held:null};
+}
 function updateRearCameraHands(time){
- const video=document.querySelector('#rearCamera');if(!handLandmarker||video.readyState<2||time-lastHandDetect<45)return;lastHandDetect=time;
+ const video=document.querySelector('#rearCamera');if(!handLandmarker||video.readyState<2||time-lastHandDetect<28)return;lastHandDetect=time;
  try{
-  const result=handLandmarker.detectForVideo(video,time),landmarks=result.landmarks?.[0];if(!landmarks)return;
-  const thumb=landmarks[4],index=landmarks[8],pinch=Math.hypot(thumb.x-index.x,thumb.y-index.y)<.055;
-  const px=(index.x-.5)*3.15,pz=(index.y-.5)*3.15,local=new THREE.Vector3(px,0,pz),sq=worldToSquare(local);
-  if(pinch&&!rearHand.pinching&&sq&&game.turn()==='w'&&!thinking&&!gameOver){const p=pieceData.get(sq);if(p?.color==='w'){rearHand.held=sq;selected=sq;legal=game.moves({square:sq,verbose:true});paintSquares()}}
-  if(pinch&&rearHand.held){const piece=pieceMeshes.get(rearHand.held);if(piece){piece.position.x=THREE.MathUtils.lerp(piece.position.x,px,.55);piece.position.z=THREE.MathUtils.lerp(piece.position.z,pz,.55);piece.position.y=.34}}
-  if(!pinch&&rearHand.pinching&&rearHand.held){const from=rearHand.held,piece=pieceMeshes.get(from);if(piece)piece.position.copy(posOf(from));if(sq&&legal.some(m=>m.to===sq))moveTo(from,sq);else{selected=null;legal=[];paintSquares()}rearHand.held=null}
-  rearHand.pinching=pinch;
- }catch(err){console.warn('Falha no rastreamento da mão',err)}
+  const result=handLandmarker.detectForVideo(video,time),all=result.landmarks||[],active=new Set();
+  all.forEach((landmarks,handIndex)=>{
+   const key=String(handIndex);active.add(key);let st=cameraHandStates.get(key);if(!st){st=createCameraHand();cameraHandStates.set(key,st)}
+   const points=landmarks.map(p=>new THREE.Vector3((.5-p.x)*3.22,.24,(p.y-.5)*3.22));
+   for(let i=0;i<21;i++){
+    if(st.ready)st.points[i].lerp(points[i],.72);else st.points[i].copy(points[i]);
+    st.joints[i].position.copy(st.points[i]);st.joints[i].visible=true;
+   }
+   st.bones.forEach((bone,i)=>{const [a,b]=mpConnections[i],pa=st.points[a],pb=st.points[b],delta=new THREE.Vector3().subVectors(pb,pa);bone.position.copy(pa).add(pb).multiplyScalar(.5);bone.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.clone().normalize());bone.scale.set(1,delta.length(),1);bone.visible=true});
+   st.ready=true;
+   const thumb=st.points[4],index=st.points[8],mid=thumb.clone().lerp(index,.5),pinchDist=thumb.distanceTo(index),pinch=st.pinching?pinchDist<.23:pinchDist<.15,sq=worldToSquare(index);
+   if(pinch&&!st.pinching&&sq&&game.turn()==='w'&&!thinking&&!gameOver){const p=pieceData.get(sq);if(p?.color==='w'){st.held=sq;selected=sq;legal=game.moves({square:sq,verbose:true});paintSquares()}}
+   if(pinch&&st.held){const piece=pieceMeshes.get(st.held);if(piece){piece.position.x=THREE.MathUtils.lerp(piece.position.x,index.x,.72);piece.position.z=THREE.MathUtils.lerp(piece.position.z,index.z,.72);piece.position.y=.34}}
+   if(!pinch&&st.pinching&&st.held){const from=st.held,piece=pieceMeshes.get(from);if(piece)piece.position.copy(posOf(from));if(sq&&legal.some(m=>m.to===sq))moveTo(from,sq);else{selected=null;legal=[];paintSquares()}st.held=null}
+   st.pinching=pinch;
+  });
+  for(const [key,st] of cameraHandStates)if(!active.has(key)){st.group.visible=false;if(st.held){const piece=pieceMeshes.get(st.held);if(piece)piece.position.copy(posOf(st.held));st.held=null}st.pinching=false}else st.group.visible=true;
+ }catch(err){console.warn('Falha no rastreamento esquelético da câmera',err)}
 }
 const controllerModels=[];for(let i=0;i<2;i++){const c=renderer.xr.getController(i);scene.add(c);c.addEventListener('select',()=>{const origin=c.getWorldPosition(new THREE.Vector3()),dir=new THREE.Vector3(0,0,-1).applyQuaternion(c.getWorldQuaternion(new THREE.Quaternion()));raycaster.set(origin,dir);const hits=raycaster.intersectObjects([...pieceMeshes.values(),...tiles.values()],true);if(hits.length){let obj=hits[0].object;while(obj&&!obj.userData.isPiece&&!obj.userData.square)obj=obj.parent;if(obj?.userData.isPiece){chooseSquare(obj.userData.square)}else if(obj?.userData.square){chooseSquare(obj.userData.square)}}});controllerModels.push(c)}
 const handStates=new Map();
